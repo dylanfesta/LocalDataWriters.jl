@@ -124,9 +124,11 @@ simulation.
 
 ## Artifacts
 
-Use `add_artifact` to save simulation outputs, intermediate objects as JLD2
-files or other dictionaries and arrays of any form.
- Each artifact is written inside `writer.data_dir` using the run timestamp prefix,
+Use `add_artifact` to save simulation outputs and intermediate objects as JLD2
+files. An artifact can be an array, a dictionary containing several related
+results, or any other value supported by JLD2.
+
+Each artifact is written inside `writer.data_dir` using the run timestamp prefix,
 and `artifacts.toml` is created or updated with the artifact name, absolute path,
 machine-readable file size in bytes, and human-readable file size.
 
@@ -150,16 +152,20 @@ size_bytes = 12345
 size_human = "12.1 KiB"
 ```
 
-An ordinary Julia function cannot infer the caller's variable name. For that
-case, use the provided macro:
+The `@add_artifact` macro uses each variable's name as its artifact name. Pass
+one or more variables; each is saved as a separate artifact in its own file:
 
 ```julia
 activity = rand(100)
-@add_artifact writer activity
+spike_counts = rand(1:10, 100)
+activity_path, spike_counts_path = @add_artifact writer activity spike_counts
 ```
 
-This writes `YYYYMMDD_HHMMSS_activity.jld2`, stores the dataset under the name
-`"activity"`, and records it in `artifacts.toml`.
+This writes `YYYYMMDD_HHMMSS_activity.jld2` and
+`YYYYMMDD_HHMMSS_spike_counts.jld2`, stores each dataset under its variable
+name, and records both in `artifacts.toml`. With one variable, the macro returns
+one path; with multiple variables, it returns a tuple of paths in the same
+order.
 
 ## Reader
 

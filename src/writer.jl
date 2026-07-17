@@ -178,19 +178,25 @@ function add_artifact(
 end
 
 """
-    @add_artifact writer variable
+    @add_artifact writer variables...
 
-Write `variable` with its variable name as the artifact name.
+Write each variable as a separate artifact, using its variable name as the
+artifact name. A single variable returns its artifact path; multiple variables
+return a tuple of artifact paths in the same order.
 
 For expressions or computed values, call `add_artifact(writer, value; name =
 "explicit_name")` instead.
 """
-macro add_artifact(writer, artifact)
-    if artifact isa Symbol
-        return :(add_artifact($(esc(writer)), $(esc(artifact)); name = $(string(artifact))))
+macro add_artifact(writer, artifacts...)
+    isempty(artifacts) && error("@add_artifact requires at least one variable")
+    all(artifact -> artifact isa Symbol, artifacts) ||
+        error("@add_artifact can only infer names for variables")
+
+    calls = map(artifacts) do artifact
+        :(add_artifact($(esc(writer)), $(esc(artifact)); name = $(string(artifact))))
     end
 
-    error("@add_artifact can only infer names for variables")
+    return length(calls) == 1 ? only(calls) : Expr(:tuple, calls...)
 end
 
 function create_next_run_dir(parent_dir::AbstractString, data_id_width::Integer)

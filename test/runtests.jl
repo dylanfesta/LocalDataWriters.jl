@@ -213,16 +213,24 @@ end
         @test isfile(rates_path)
 
         matrix = [1 2; 3 4]
-        matrix_path = add_artifact(writer, "weight_matrix", matrix)
-        @test basename(matrix_path) == "20260630_123456_weight_matrix.jld2"
+        summary = Dict("mean_rate" => 0.2, "sample_count" => length(rates))
+        matrix_path, summary_path = @add_artifact writer matrix summary
+        @test basename(matrix_path) == "20260630_123456_matrix.jld2"
+        @test basename(summary_path) == "20260630_123456_summary.jld2"
+        @test read_artifact(LocalDataReader(parent_dir, 1), "summary") == summary
+
+        weight_matrix_path = add_artifact(writer, "weight_matrix", matrix)
+        @test basename(weight_matrix_path) == "20260630_123456_weight_matrix.jld2"
 
         artifact_index = TOML.parsefile(joinpath(writer.data_dir, "artifacts.toml"))
         @test artifact_index["artifacts"]["rates"]["path"] == rates_path
         @test artifact_index["artifacts"]["rates"]["size_bytes"] == filesize(rates_path)
         @test artifact_index["artifacts"]["rates"]["size_human"] isa String
         @test !isempty(artifact_index["artifacts"]["rates"]["size_human"])
-        @test artifact_index["artifacts"]["weight_matrix"]["path"] == matrix_path
-        @test artifact_index["artifacts"]["weight_matrix"]["size_bytes"] == filesize(matrix_path)
+        @test artifact_index["artifacts"]["matrix"]["path"] == matrix_path
+        @test artifact_index["artifacts"]["summary"]["path"] == summary_path
+        @test artifact_index["artifacts"]["weight_matrix"]["path"] == weight_matrix_path
+        @test artifact_index["artifacts"]["weight_matrix"]["size_bytes"] == filesize(weight_matrix_path)
 
         @test_throws ErrorException add_artifact(writer, "rates", rates)
 
