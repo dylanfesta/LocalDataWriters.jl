@@ -39,8 +39,7 @@ using TOML
         wide_writer = LocalDataWriter(wide_parent_dir; data_id_width = 5)
         @test basename(wide_writer.data_dir) == "00001"
         @test wide_writer.data_id_width == 5
-        @test LocalDataReader(wide_parent_dir, 1; data_id_width = 5).data_dir ==
-              wide_writer.data_dir
+        @test LocalDataReader(wide_parent_dir, 1).data_dir == wide_writer.data_dir
 
         @test_throws ArgumentError LocalDataWriter(
             joinpath(tmp, "tempdata_invalid_width");
@@ -48,7 +47,6 @@ using TOML
         )
         @test_throws MethodError LocalDataWriter()
         @test_throws ArgumentError LocalDataWriter("relative/data")
-        @test_throws ArgumentError LocalDataReader(parent_dir, 1; data_id_width = 0)
     end
 end
 
@@ -76,6 +74,30 @@ end
         )
         override_metadata = TOML.parsefile(joinpath(from_override.data_dir, "metadata.toml"))
         @test override_metadata["git"]["root"] == repository_dir
+    end
+end
+
+@testset "reader run directory discovery" begin
+    mktempdir() do tmp
+        parent_dir = joinpath(tmp, "runs")
+        mkpath(joinpath(parent_dir, "00003"))
+        mkpath(joinpath(parent_dir, "notes"))
+
+        reader = LocalDataReader(parent_dir, 3)
+        @test reader.index == "00003"
+        @test reader.data_dir == joinpath(parent_dir, "00003")
+        @test LocalDataReader(parent_dir, "003").data_dir == reader.data_dir
+
+        mkpath(joinpath(parent_dir, "03"))
+        ambiguity = try
+            LocalDataReader(parent_dir, 3)
+            nothing
+        catch error
+            error
+        end
+        @test ambiguity isa ErrorException
+        @test occursin("ambiguous run directories", sprint(showerror, ambiguity))
+        @test occursin("03, 00003", sprint(showerror, ambiguity))
     end
 end
 

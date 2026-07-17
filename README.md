@@ -36,20 +36,17 @@ timestamp = now(), data_id_width = 3)` creates a local save directory and return
 - `writer.parent_data_dir`: the parent directory for all runs.
 - `writer.data_dir`: the newly created numbered run directory.
 
-`parent_data_dir` is required and must be an absolute path. Relative paths are
-rejected because their meaning depends on Julia's current working directory,
-not on the location of the script file. `joinpath(@__DIR__, ...)` is a
-convenient way for a script to construct a path relative to its own location.
+`parent_data_dir` is required and must be an absolute path. Use for example
+`joinpath(@__DIR__, "local_saves")`.
+
 If the parent directory does not exist, the constructor warns and creates it.
 Inside that parent directory, each call creates the next available numbered
 folder: `001`, `002`, `003`, and so on. Set `data_id_width` to change the
-minimum width (for example, `data_id_width = 5` starts with `00001`); values
-lower than one are rejected.
+minimum width (for example, `data_id_width = 5` starts with `00001`).
 
 When `script_path` is provided, the constructor copies that script into the run
 directory using the name `YYYYMMDD_HHMMSS_<script_name>.jl`. When `script_path`
-is omitted, it uses `PROGRAM_FILE` if Julia was launched from a script. If no
-script path is available, the run directory is still created.
+is omitted, it uses `PROGRAM_FILE` if Julia was launched from a script.
 
 Each run directory also contains `metadata.toml`, with:
 
@@ -62,22 +59,13 @@ Each run directory also contains `metadata.toml`, with:
 By default, the Git repository is detected starting from the directory that
 contains the resolved script (`script_path`, or `PROGRAM_FILE` when available).
 If no script is known, detection starts from `pwd()`. Pass `git_dir` to choose
-the lookup location explicitly; it may name the repository root or any
-directory inside the repository:
+the lookup location explicitly.
+
+Simulation parameters are intentionally kept out of `metadata.toml`.
+The user needs to write them explicitly to `parameters.toml`:
 
 ```julia
-writer = LocalDataWriter(
-    joinpath(@__DIR__, "tempdata", "my_simulation");
-    script_path = @__FILE__,
-    git_dir = @__DIR__,
-)
-```
-
-Simulation parameters are intentionally kept out of `metadata.toml`. Write them
-explicitly to `parameters.toml`:
-
-```julia
-write_parameters(writer, Dict("input_noise" => 0.1, "n_neurons" => 200))
+write_parameters(writer, Dict("input_noise" => 0.1, "n_units" => 200))
 ```
 
 `write_parameters(writer, parameters; overwrite = false)` writes
@@ -93,7 +81,7 @@ and errors if the file is absent. Existing values are preserved unless replaced
 by the new dictionary; nested tables are merged recursively.
 
 ```julia
-update_parameters(writer, Dict("n_neurons" => 250))
+update_parameters(writer, Dict("n_units" => 250))
 ```
 
 ## Command-Line Parameters
@@ -175,9 +163,11 @@ This writes `YYYYMMDD_HHMMSS_activity.jld2`, stores the dataset under the name
 
 ## Reader
 
-`LocalDataReader(parent_data_dir, index; data_id_width = 3)` opens an existing numbered run
-directory. The index may be an integer or digit string; `1`, `"1"`, and
-`"001"` all point to run `001`.
+`LocalDataReader(parent_data_dir, index)` opens an existing numbered run
+directory. The index may be an integer or digit string. Padding does not need
+to be specified: `1`, `"1"`, and `"001"` all select whichever directory has
+the integer value `1`. If multiple directories represent the same integer,
+such as `01` and `001`, the reader reports an ambiguity instead of choosing one.
 
 ```julia
 reader = LocalDataReader(joinpath(@__DIR__, "tempdata", "my_simulation"), 1)
@@ -189,6 +179,3 @@ rates = read_artifact(reader, "rates")
 The reader errors if the requested run directory is missing. `read_parameters`
 errors if `parameters.toml` is absent, and `read_artifact` errors if
 `artifacts.toml`, the named artifact entry, or the JLD2 file is absent.
-
-Generated data should be placed under a directory whose name starts with
-`tempdata`, matching the repository convention for local, ignored data.

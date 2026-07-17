@@ -5,30 +5,60 @@ struct LocalDataReader
 end
 
 """
-    LocalDataReader(parent_data_dir, index; data_id_width = 3)
+    LocalDataReader(parent_data_dir, index)
 
 Create a reader for an existing run directory.
 
-`index` may be an integer (`1`) or a digit string (`"001"` or `"1"`). It is
-normalized to the width selected with `data_id_width`, which defaults to the
-three-digit run id used by [`LocalDataWriter`](@ref). `data_id_width` must be at
-least one. The constructor errors if the target run directory is absent.
+`index` may be an integer (`1`) or a digit string (`"001"` or `"1"`). The
+reader finds the numeric directory with the same integer value, independently
+of its zero-padding. The constructor errors if the target run directory is
+absent or if multiple directory names represent the same integer (for example,
+`03` and `003`).
 """
 function LocalDataReader(
     parent_data_dir::AbstractString,
-    index::Union{Integer,AbstractString};
-    data_id_width::Integer = 3,
+    index::Union{Integer,AbstractString},
 )
-    data_id_width >= 1 || throw(ArgumentError("data_id_width must be at least 1"))
     parent_dir = abspath(parent_data_dir)
-    run_id = run_id_from_index(index, data_id_width)
-    run_dir = joinpath(parent_dir, run_id)
+    isdir(parent_dir) || error("parent data directory does not exist at $(parent_dir)")
 
-    if !isdir(run_dir)
-        error("run directory does not exist at $(run_dir)")
+    run_index = run_index_from_input(index)
+    run_dirs = discover_run_dirs(parent_dir)
+
+    if !haskey(run_dirs, run_index)
+        error("run directory for index $(run_index) does not exist in $(parent_dir)")
     end
 
+    run_dir = run_dirs[run_index]
+    run_id = basename(run_dir)
     return LocalDataReader(parent_dir, run_dir, run_id)
+end
+
+function discover_run_dirs(parent_dir::AbstractString)
+    candidates = Dict{BigInt,Vector{String}}()
+
+    for path in readdir(parent_dir; join = true)
+        name = basename(path)
+        isdir(path) && is_ascii_digits(name) || continue
+        push!(get!(candidates, parse(BigInt, name), String[]), path)
+    end
+
+    ambiguous_indices = sort!([index for (index, paths) in candidates if length(paths) > 1])
+    if !isempty(ambiguous_indices)
+        details = join(
+            [
+                "$(index): $(join(sort!(basename.(candidates[index]); by = name -> (length(name), name)), ", "))" for
+                index in ambiguous_indices
+            ],
+            "; ",
+        )
+        error(
+            "ambiguous run directories in $(parent_dir); each integer index must have " *
+            "exactly one directory ($(details))",
+        )
+    end
+
+    return Dict(index => only(paths) for (index, paths) in candidates)
 end
 
 """
@@ -104,14 +134,17 @@ function artifact_path(entry, artifact_name::AbstractString, index_path::Abstrac
     error("artifact $(artifact_name) entry in $(index_path) must be a path string or metadata table")
 end
 
-function run_id_from_index(index::Integer, data_id_width::Integer = 3)
+function run_index_from_input(index::Integer)
     index < 1 && error("run index must be positive")
-    return lpad(index, data_id_width, '0')
+    return BigInt(index)
 end
 
-function run_id_from_index(index::AbstractString, data_id_width::Integer = 3)
+function run_index_from_input(index::AbstractString)
     stripped = strip(index)
     isempty(stripped) && error("run index string must not be empty")
-    all(isdigit, stripped) || error("run index string must contain only digits")
-    return run_id_from_index(parse(Int, stripped), data_id_width)
+    is_ascii_digits(stripped) || error("run index string must contain only digits")
+    return run_index_from_input(parse(BigInt, stripped))
 end
+
+is_ascii_digits(value::AbstractString) =
+    !isempty(value) && all(character -> '0' <= character <= '9', value)
