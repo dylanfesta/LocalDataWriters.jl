@@ -1,6 +1,207 @@
+using Dates
 using LocalDataWriters
 using Test
+using TOML
 
-@testset "LocalDataWriters.jl" begin
-    # Write your tests here.
+@testset "LocalDataWriter constructor" begin
+    mktempdir() do tmp
+        parent_dir = joinpath(tmp, "tempdata_localwriter")
+        script_path = joinpath(tmp, "example_script.jl")
+        write(script_path, "x = 1\n")
+
+        timestamp = DateTime(2026, 6, 30, 12, 34, 56)
+        writer = LocalDataWriter(
+            parent_dir;
+            script_path,
+            timestamp,
+        )
+
+        @test writer.parent_data_dir == abspath(parent_dir)
+        @test basename(writer.data_dir) == "001"
+        @test writer.timestamp == timestamp
+        @test writer.data_id_width == 3
+        @test isdir(writer.data_dir)
+
+        snapshot_path = joinpath(writer.data_dir, "20260630_123456_example_script.jl")
+        @test read(snapshot_path, String) == "x = 1\n"
+
+        metadata = TOML.parsefile(joinpath(writer.data_dir, "metadata.toml"))
+        @test metadata["run"]["run_id"] == "001"
+        @test metadata["run"]["data_dir"] == writer.data_dir
+        @test metadata["script"]["path"] == abspath(script_path)
+        @test metadata["script"]["snapshot_path"] == snapshot_path
+        @test !haskey(metadata, "parameters")
+
+        second_writer = LocalDataWriter(parent_dir; script_path, timestamp)
+        @test basename(second_writer.data_dir) == "002"
+
+        wide_parent_dir = joinpath(tmp, "tempdata_wide_ids")
+        wide_writer = LocalDataWriter(wide_parent_dir; data_id_width = 5)
+        @test basename(wide_writer.data_dir) == "00001"
+        @test wide_writer.data_id_width == 5
+        @test LocalDataReader(wide_parent_dir, 1; data_id_width = 5).data_dir ==
+              wide_writer.data_dir
+
+        @test_throws ArgumentError LocalDataWriter(
+            joinpath(tmp, "tempdata_invalid_width");
+            data_id_width = 0,
+        )
+        @test_throws ArgumentError LocalDataReader(parent_dir, 1; data_id_width = 0)
+    end
+end
+
+@testset "parameter files" begin
+    mktempdir() do tmp
+        writer = LocalDataWriter(joinpath(tmp, "tempdata_parameters"))
+
+        parameter_path = write_parameters(
+            writer,
+            Dict(
+                "noise" => 0.1,
+                "neurons" => 12,
+                "synapse" => Dict("w_ee" => 0.5, "w_ei" => -0.2),
+            ),
+        )
+
+        @test basename(parameter_path) == "parameters.toml"
+        @test parameter_path == joinpath(writer.data_dir, "parameters.toml")
+
+        parameters = TOML.parsefile(parameter_path)
+        @test parameters["noise"] == 0.1
+        @test parameters["neurons"] == 12
+        @test parameters["synapse"]["w_ee"] == 0.5
+
+        @test_throws ErrorException write_parameters(writer, Dict("noise" => 0.2))
+
+        overwrite_path = write_parameters(writer, Dict("noise" => 0.2); overwrite = true)
+        @test overwrite_path == parameter_path
+        @test TOML.parsefile(parameter_path) == Dict{String,Any}("noise" => 0.2)
+
+        update_parameters(
+            writer,
+            Dict(
+                "gain" => 3,
+                "synapse" => Dict("w_ee" => 0.7),
+            ),
+        )
+
+        updated_parameters = TOML.parsefile(parameter_path)
+        @test updated_parameters["noise"] == 0.2
+        @test updated_parameters["gain"] == 3
+        @test updated_parameters["synapse"]["w_ee"] == 0.7
+
+        missing_writer = LocalDataWriter(joinpath(tmp, "tempdata_missing_parameters"))
+        @test_throws ErrorException update_parameters(missing_writer, Dict("noise" => 0.1))
+    end
+end
+
+@testset "argument overrides" begin
+    default_params = Dict(
+        :n_exc => 10,
+        :dt => 1.0e-3,
+        :label => "baseline",
+        :mode => :train,
+        :use_noise => true,
+        :rates => Float64[0.1, 0.2],
+    )
+
+    actual_params = update_from_args(
+        default_params,
+        [
+            "--n_exc", "20",
+            "--dt=0.002",
+            "--label", "high_noise",
+            "--mode", "test",
+            "--use_noise", "false",
+            "--rates=0.3,0.4,0.5",
+        ],
+    )
+
+    @test actual_params !== default_params
+    @test default_params[:n_exc] == 10
+    @test actual_params[:n_exc] == 20
+    @test actual_params[:dt] == 0.002
+    @test actual_params[:label] == "high_noise"
+    @test actual_params[:mode] == :test
+    @test actual_params[:use_noise] == false
+    @test actual_params[:rates] == [0.3, 0.4, 0.5]
+
+    string_key_params = update_from_args(Dict("n_exc" => 10), ["--n_exc", "12"])
+    @test string_key_params["n_exc"] == 12
+
+    @test parse_cli_overrides(["--n_exc=11"], default_params)[:n_exc] == 11
+    @test parse_cli_value("yes", false) == true
+    @test parse_cli_value("a,b", String[]) == ["a", "b"]
+
+    usage = IOBuffer()
+    @test update_from_args(default_params, ["--help"]; io = usage, script_name = "run.jl") ===
+          nothing
+    @test occursin("Usage: julia run.jl", String(take!(usage)))
+
+    @test_throws ArgumentError update_from_args(default_params, ["--missing", "1"])
+    @test_throws ArgumentError update_from_args(default_params, ["n_exc", "1"])
+    @test_throws ArgumentError update_from_args(default_params, ["--n_exc"])
+    @test_throws ArgumentError update_from_args(default_params, ["--n_exc", "--dt"])
+    @test_throws ArgumentError update_from_args(default_params, ["--use_noise", "maybe"])
+    @test_throws ArgumentError update_from_args(Dict(:x => 1, "x" => 2), ["--x", "3"])
+    @test_throws ArgumentError parse_cli_value("1,2", Any[])
+end
+
+@testset "artifacts and reader" begin
+    mktempdir() do tmp
+        parent_dir = joinpath(tmp, "tempdata_artifacts")
+        timestamp = DateTime(2026, 6, 30, 12, 34, 56)
+        writer = LocalDataWriter(parent_dir; timestamp)
+
+        write_parameters(writer, Dict("noise" => 0.1, "neurons" => 12))
+
+        rates = [0.1, 0.2, 0.3]
+        rates_path = @add_artifact writer rates
+        @test basename(rates_path) == "20260630_123456_rates.jld2"
+        @test isabspath(rates_path)
+        @test isfile(rates_path)
+
+        matrix = [1 2; 3 4]
+        matrix_path = add_artifact(writer, "weight_matrix", matrix)
+        @test basename(matrix_path) == "20260630_123456_weight_matrix.jld2"
+
+        artifact_index = TOML.parsefile(joinpath(writer.data_dir, "artifacts.toml"))
+        @test artifact_index["artifacts"]["rates"]["path"] == rates_path
+        @test artifact_index["artifacts"]["rates"]["size_bytes"] == filesize(rates_path)
+        @test artifact_index["artifacts"]["rates"]["size_human"] isa String
+        @test !isempty(artifact_index["artifacts"]["rates"]["size_human"])
+        @test artifact_index["artifacts"]["weight_matrix"]["path"] == matrix_path
+        @test artifact_index["artifacts"]["weight_matrix"]["size_bytes"] == filesize(matrix_path)
+
+        @test_throws ErrorException add_artifact(writer, "rates", rates)
+
+        overwritten_path = add_artifact(writer, "rates", [0.4, 0.5]; overwrite = true)
+        @test overwritten_path == rates_path
+
+        reader_from_int = LocalDataReader(parent_dir, 1)
+        reader_from_string = LocalDataReader(parent_dir, "001")
+        @test reader_from_int.data_dir == writer.data_dir
+        @test reader_from_string.data_dir == writer.data_dir
+        @test reader_from_int.index == "001"
+
+        parameters = read_parameters(reader_from_int)
+        @test parameters["noise"] == 0.1
+        @test parameters["neurons"] == 12
+
+        @test read_artifact(reader_from_int, "rates") == [0.4, 0.5]
+        @test read_artifact(reader_from_string, :weight_matrix) == matrix
+
+        legacy_index = TOML.parsefile(joinpath(writer.data_dir, "artifacts.toml"))
+        legacy_index["artifacts"]["rates"] = rates_path
+        open(joinpath(writer.data_dir, "artifacts.toml"), "w") do io
+            TOML.print(io, legacy_index; sorted = true)
+        end
+        @test read_artifact(reader_from_int, "rates") == [0.4, 0.5]
+
+        LocalDataWriter(parent_dir)
+        missing_reader = LocalDataReader(parent_dir, 2)
+        @test_throws ErrorException read_parameters(missing_reader)
+        @test_throws ErrorException read_artifact(missing_reader, "rates")
+        @test_throws ErrorException LocalDataReader(parent_dir, 3)
+    end
 end
