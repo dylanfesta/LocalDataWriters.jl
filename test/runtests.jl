@@ -46,7 +46,36 @@ using TOML
             joinpath(tmp, "tempdata_invalid_width");
             data_id_width = 0,
         )
+        @test_throws MethodError LocalDataWriter()
+        @test_throws ArgumentError LocalDataWriter("relative/data")
         @test_throws ArgumentError LocalDataReader(parent_dir, 1; data_id_width = 0)
+    end
+end
+
+@testset "Git lookup directory" begin
+    mktempdir() do tmp
+        repository_dir = joinpath(tmp, "repository")
+        script_dir = joinpath(repository_dir, "scripts")
+        mkpath(script_dir)
+        run(`git -C $repository_dir init --quiet`)
+
+        script_path = joinpath(script_dir, "simulation.jl")
+        write(script_path, "nothing\n")
+
+        from_script = LocalDataWriter(
+            joinpath(tmp, "data_from_script");
+            script_path,
+        )
+        script_metadata = TOML.parsefile(joinpath(from_script.data_dir, "metadata.toml"))
+        @test script_metadata["git"]["root"] == repository_dir
+
+        from_override = LocalDataWriter(
+            joinpath(tmp, "data_from_override");
+            script_path = nothing,
+            git_dir = script_dir,
+        )
+        override_metadata = TOML.parsefile(joinpath(from_override.data_dir, "metadata.toml"))
+        @test override_metadata["git"]["root"] == repository_dir
     end
 end
 

@@ -1,7 +1,7 @@
 # LocalDataWriters.jl
 
 [![Build Status](https://github.com/dylanfesta/LocalDataWriters.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/dylanfesta/LocalDataWriters.jl/actions/workflows/CI.yml?query=branch%3Amain)
-
+[![License: CC0-1.0](https://img.shields.io/badge/License-CC0_1.0-lightgrey.svg)](http://creativecommons.org/publicdomain/zero/1.0/)
 
 Author: Dylan Festa
 
@@ -10,14 +10,13 @@ simulations or scripts. I made this package to complement DrWatson
 with features similar to the `sacred` package in python.
 (but only for local saves)
 
-
 ## Constructor
 
 ```julia
 using LocalDataWriters
 
 writer = LocalDataWriter(
-    "tempdata/my_simulation";
+    joinpath(@__DIR__, "tempdata", "my_simulation");
     script_path = @__FILE__,
 )
 
@@ -30,13 +29,17 @@ write_parameters(
 )
 ```
 
-`LocalDataWriter(parent_data_dir = "tempdata"; script_path = nothing,
+`LocalDataWriter(parent_data_dir; script_path = nothing, git_dir = nothing,
 timestamp = now(), data_id_width = 3)` creates a local save directory and returns a
 `LocalDataWriter` with two absolute paths:
 
 - `writer.parent_data_dir`: the parent directory for all runs.
 - `writer.data_dir`: the newly created numbered run directory.
 
+`parent_data_dir` is required and must be an absolute path. Relative paths are
+rejected because their meaning depends on Julia's current working directory,
+not on the location of the script file. `joinpath(@__DIR__, ...)` is a
+convenient way for a script to construct a path relative to its own location.
 If the parent directory does not exist, the constructor warns and creates it.
 Inside that parent directory, each call creates the next available numbered
 folder: `001`, `002`, `003`, and so on. Set `data_id_width` to change the
@@ -55,6 +58,20 @@ Each run directory also contains `metadata.toml`, with:
 - script metadata: original script path and copied script snapshot path;
 - Git metadata when available: repository root, commit, branch, and dirty
   status.
+
+By default, the Git repository is detected starting from the directory that
+contains the resolved script (`script_path`, or `PROGRAM_FILE` when available).
+If no script is known, detection starts from `pwd()`. Pass `git_dir` to choose
+the lookup location explicitly; it may name the repository root or any
+directory inside the repository:
+
+```julia
+writer = LocalDataWriter(
+    joinpath(@__DIR__, "tempdata", "my_simulation");
+    script_path = @__FILE__,
+    git_dir = @__DIR__,
+)
+```
 
 Simulation parameters are intentionally kept out of `metadata.toml`. Write them
 explicitly to `parameters.toml`:
@@ -163,7 +180,7 @@ directory. The index may be an integer or digit string; `1`, `"1"`, and
 `"001"` all point to run `001`.
 
 ```julia
-reader = LocalDataReader("tempdata/my_simulation", 1)
+reader = LocalDataReader(joinpath(@__DIR__, "tempdata", "my_simulation"), 1)
 
 parameters = read_parameters(reader)
 rates = read_artifact(reader, "rates")

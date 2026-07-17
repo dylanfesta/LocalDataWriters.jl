@@ -6,12 +6,13 @@ struct LocalDataWriter
 end
 
 """
-    LocalDataWriter(parent_data_dir = "tempdata"; script_path = nothing,
+    LocalDataWriter(parent_data_dir; script_path = nothing, git_dir = nothing,
                     timestamp = now(), data_id_width = 3)
 
 Create a local run directory for simulation or analysis outputs.
 
-The constructor makes `parent_data_dir` if it does not already exist, then
+`parent_data_dir` is required and must be an absolute path. The constructor
+makes it if it does not already exist, then
 creates the next numbered child directory using `data_id_width` digits (`001`,
 `002`, and so on with the default width of three). `data_id_width` must be at
 least one. The returned writer stores absolute paths in `parent_data_dir` and
@@ -23,20 +24,28 @@ uses `PROGRAM_FILE` when Julia was launched from a script. Missing or unknown
 script paths are recorded as empty metadata fields and do not prevent run
 directory creation.
 
-The constructor also writes `metadata.toml` in the run directory. Metadata
+The constructor also writes `metadata.toml` in the run directory. Git metadata
+is looked up from `git_dir` when provided. Otherwise, it is looked up from the
+directory containing the resolved script, or from `pwd()` when no script is
+known. Git searches that start inside a repository use that repository's root.
+Metadata
 includes the timestamp, run id, absolute data paths, original script path,
 script snapshot path, Git root/commit/branch/dirty status when available, and
 does not include simulation parameters. Use [`write_parameters`](@ref) and
 [`update_parameters`](@ref) to manage `parameters.toml` explicitly.
 """
 function LocalDataWriter(
-    parent_data_dir::AbstractString = "tempdata";
+    parent_data_dir::AbstractString;
     script_path::Union{Nothing,AbstractString} = nothing,
+    git_dir::Union{Nothing,AbstractString} = nothing,
     timestamp::DateTime = now(),
     data_id_width::Integer = 3,
 )
     data_id_width >= 1 || throw(ArgumentError("data_id_width must be at least 1"))
-    parent_dir = abspath(parent_data_dir)
+    isabspath(parent_data_dir) || throw(
+        ArgumentError("parent_data_dir must be an absolute path: $(repr(parent_data_dir))"),
+    )
+    parent_dir = normpath(parent_data_dir)
 
     if !isdir(parent_dir)
         @warn "Creating missing local data directory" parent_dir
@@ -45,6 +54,7 @@ function LocalDataWriter(
 
     run_id, run_dir = create_next_run_dir(parent_dir, data_id_width)
     script_file = resolve_script_path(script_path)
+    git_search_dir = resolve_git_dir(git_dir, script_file)
     script_snapshot = snapshot_script(script_file, run_dir, timestamp)
     write_metadata(
         run_dir;
@@ -53,9 +63,19 @@ function LocalDataWriter(
         parent_dir,
         script_file,
         script_snapshot,
+        git_search_dir,
     )
 
     return LocalDataWriter(parent_dir, run_dir, timestamp, data_id_width)
+end
+
+function resolve_git_dir(
+    git_dir::Union{Nothing,AbstractString},
+    script_file::Union{Nothing,AbstractString},
+)
+    git_dir !== nothing && return abspath(git_dir)
+    script_file !== nothing && return dirname(script_file)
+    return pwd()
 end
 
 """
@@ -229,6 +249,7 @@ function write_metadata(
     parent_dir::AbstractString,
     script_file::Union{Nothing,String},
     script_snapshot::Union{Nothing,String},
+    git_search_dir::AbstractString,
 )
     metadata_path = joinpath(run_dir, "metadata.toml")
     metadata = Dict{String,Any}(
@@ -242,7 +263,7 @@ function write_metadata(
             "path" => something(script_file, ""),
             "snapshot_path" => something(script_snapshot, ""),
         ),
-        "git" => git_metadata(pwd()),
+        "git" => git_metadata(git_search_dir),
     )
 
     write_toml_file(metadata_path, metadata)
