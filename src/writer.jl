@@ -34,7 +34,7 @@ script snapshot path, Git root/commit/branch/dirty status when available, and
 does not include simulation parameters. Use [`write_parameters`](@ref) and
 [`update_parameters`](@ref) to manage `parameters.toml` explicitly.
 
-When `verbose` is `true` (the default), the constructor prints the resolved
+When `verbose` is `true` (the default), the constructor logs the resolved
 script path, run ID, data directory, and whether a Git repository was found.
 Pass `verbose = false` to suppress this summary.
 """
@@ -70,24 +70,28 @@ function LocalDataWriter(
         script_snapshot,
         git_search_dir,
     )
-    verbose && print_writer_details(run_id, run_dir, script_file, metadata["git"])
+    verbose &&
+        log_writer_details(run_id, run_dir, script_file, git_search_dir, metadata["git"])
 
     return LocalDataWriter(parent_dir, run_dir, timestamp, data_id_width)
 end
 
-function print_writer_details(
+function log_writer_details(
     run_id::AbstractString,
     run_dir::AbstractString,
     script_file::Union{Nothing,AbstractString},
+    git_search_dir::AbstractString,
     git::AbstractDict,
 )
-    println("LocalDataWriter created run $(run_id)")
-    println("  Script: ", something(script_file, "not available"))
-    println("  Data directory: ", run_dir)
+    script_path = something(script_file, "not available")
+    data_dir = run_dir
+    @info "LocalDataWriter created run" run_id script_path data_dir
     if haskey(git, "root")
-        println("  Git repository: found at ", git["root"])
+        git_root = git["root"]
+        @info "Git repository found" git_root
     else
-        println("  Git repository: not found")
+        search_directory = git_search_dir
+        @warn "Git repository not found" search_directory
     end
     return nothing
 end

@@ -84,7 +84,7 @@ Inside that parent directory, each call creates the next available numbered
 folder: `001`, `002`, `003`, and so on. Set `data_id_width` to change the
 minimum width (for example, `data_id_width = 5` starts with `00001`).
 
-By default, the constructor prints the resolved script path, run ID, data
+By default, the constructor logs the resolved script path, run ID, data
 directory, and whether it found a Git repository. Set `verbose = false` to
 suppress this summary.
 
