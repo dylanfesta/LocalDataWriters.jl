@@ -7,7 +7,7 @@ end
 
 """
     LocalDataWriter(parent_data_dir; script_path = nothing, git_dir = nothing,
-                    timestamp = now(), data_id_width = 3)
+                    timestamp = now(), data_id_width = 3, verbose = true)
 
 Create a local run directory for simulation or analysis outputs.
 
@@ -33,6 +33,10 @@ includes the timestamp, run id, absolute data paths, original script path,
 script snapshot path, Git root/commit/branch/dirty status when available, and
 does not include simulation parameters. Use [`write_parameters`](@ref) and
 [`update_parameters`](@ref) to manage `parameters.toml` explicitly.
+
+When `verbose` is `true` (the default), the constructor prints the resolved
+script path, run ID, data directory, and whether a Git repository was found.
+Pass `verbose = false` to suppress this summary.
 """
 function LocalDataWriter(
     parent_data_dir::AbstractString;
@@ -40,6 +44,7 @@ function LocalDataWriter(
     git_dir::Union{Nothing,AbstractString} = nothing,
     timestamp::DateTime = now(),
     data_id_width::Integer = 3,
+    verbose::Bool = true,
 )
     data_id_width >= 1 || throw(ArgumentError("data_id_width must be at least 1"))
     isabspath(parent_data_dir) || throw(
@@ -56,7 +61,7 @@ function LocalDataWriter(
     script_file = resolve_script_path(script_path)
     git_search_dir = resolve_git_dir(git_dir, script_file)
     script_snapshot = snapshot_script(script_file, run_dir, timestamp)
-    write_metadata(
+    metadata = write_metadata(
         run_dir;
         timestamp,
         run_id,
@@ -65,8 +70,26 @@ function LocalDataWriter(
         script_snapshot,
         git_search_dir,
     )
+    verbose && print_writer_details(run_id, run_dir, script_file, metadata["git"])
 
     return LocalDataWriter(parent_dir, run_dir, timestamp, data_id_width)
+end
+
+function print_writer_details(
+    run_id::AbstractString,
+    run_dir::AbstractString,
+    script_file::Union{Nothing,AbstractString},
+    git::AbstractDict,
+)
+    println("LocalDataWriter created run $(run_id)")
+    println("  Script: ", something(script_file, "not available"))
+    println("  Data directory: ", run_dir)
+    if haskey(git, "root")
+        println("  Git repository: found at ", git["root"])
+    else
+        println("  Git repository: not found")
+    end
+    return nothing
 end
 
 function resolve_git_dir(
@@ -273,7 +296,7 @@ function write_metadata(
     )
 
     write_toml_file(metadata_path, metadata)
-    return metadata_path
+    return metadata
 end
 
 parameters_file(run::Union{LocalDataWriter,LocalDataReader}) =

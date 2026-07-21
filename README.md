@@ -7,8 +7,48 @@ Author: Dylan Festa
 
 LocalDataWriters.jl provides utilities for saving data locally during
 simulations or scripts. I made this package to complement DrWatson 
-with features similar to the `sacred` package in python.
-(but only for local saves)
+with features similar to the `sacred` package in python, but for now
+I am only considering local saves.
+
+## Workflow
+
+### Constructor
+
+First define the writer, the only required argument is the parent
+folder where all simulation data will be saved.
+
+```julia
+using LocalDataWriters
+# the parent directory for all saves of this script is 
+# "tempdata" in the same directory as the script being run
+my_writer = LocalDataWriter(joinpath(@__DIR__, "tempdata"))
+```
+
+Second step: define ALL default simulation parameters in
+a dictionary.
+
+```julia
+default_params = Dict(
+  :n_units => 100
+  :noise_lavel => 0.1
+  :t_tot => 200.0
+)
+```
+
+Then **update** the parameters based on the input argument
+of the script (if any is provided)
+
+```julia
+actual_params = update_from_args(default_params, ARGS)
+```
+
+This is very useful when parallelizing and testing multiple
+parameters with multiple script calls.
+
+Finally store the parameters on disk as a TOML file.
+```julia
+write_parameters(my_writer,actual_params)
+```
 
 ## Constructor
 
@@ -21,17 +61,17 @@ writer = LocalDataWriter(
 )
 
 write_parameters(
-    writer,
+    my_writer,
     Dict(
-        "n_neurons" => 200,
-        "input_noise" => 0.1,
+        :n_neurons => 200,
+        :input_noise => 0.1,
     ),
 )
 ```
 
 `LocalDataWriter(parent_data_dir; script_path = nothing, git_dir = nothing,
-timestamp = now(), data_id_width = 3)` creates a local save directory and returns a
-`LocalDataWriter` with two absolute paths:
+timestamp = now(), data_id_width = 3, verbose = true)` creates a local save
+directory and returns a `LocalDataWriter` with two absolute paths:
 
 - `writer.parent_data_dir`: the parent directory for all runs.
 - `writer.data_dir`: the newly created numbered run directory.
@@ -43,6 +83,10 @@ If the parent directory does not exist, the constructor warns and creates it.
 Inside that parent directory, each call creates the next available numbered
 folder: `001`, `002`, `003`, and so on. Set `data_id_width` to change the
 minimum width (for example, `data_id_width = 5` starts with `00001`).
+
+By default, the constructor prints the resolved script path, run ID, data
+directory, and whether it found a Git repository. Set `verbose = false` to
+suppress this summary.
 
 When `script_path` is provided, the constructor copies that script into the run
 directory using the name `YYYYMMDD_HHMMSS_<script_name>.jl`. When `script_path`

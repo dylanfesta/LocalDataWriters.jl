@@ -32,8 +32,25 @@ using TOML
         @test metadata["script"]["snapshot_path"] == snapshot_path
         @test !haskey(metadata, "parameters")
 
-        second_writer = LocalDataWriter(parent_dir; script_path, timestamp)
-        @test basename(second_writer.data_dir) == "002"
+        verbose_output = joinpath(tmp, "verbose_output.txt")
+        open(verbose_output, "w") do io
+            redirect_stdout(io) do
+                LocalDataWriter(parent_dir; script_path, timestamp)
+            end
+        end
+        summary = read(verbose_output, String)
+        @test occursin("LocalDataWriter created run 002", summary)
+        @test occursin("Script: $(abspath(script_path))", summary)
+        @test occursin("Git repository: not found", summary)
+
+        quiet_output = joinpath(tmp, "quiet_output.txt")
+        quiet_writer = open(quiet_output, "w") do io
+            redirect_stdout(io) do
+                LocalDataWriter(parent_dir; script_path, timestamp, verbose = false)
+            end
+        end
+        @test isempty(read(quiet_output, String))
+        @test basename(quiet_writer.data_dir) == "003"
 
         wide_parent_dir = joinpath(tmp, "tempdata_wide_ids")
         wide_writer = LocalDataWriter(wide_parent_dir; data_id_width = 5)
