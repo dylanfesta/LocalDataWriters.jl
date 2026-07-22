@@ -242,6 +242,48 @@ end
         @test artifact_index["artifacts"]["weight_matrix"]["path"] == weight_matrix_path
         @test artifact_index["artifacts"]["weight_matrix"]["size_bytes"] == filesize(weight_matrix_path)
 
+        source_path = joinpath(tmp, "custom_output.h5")
+        write(source_path, "custom HDF5-like contents")
+        file_artifact_path = add_file_artifact(writer, abspath(source_path))
+        @test basename(file_artifact_path) == "20260630_123456_custom_output.h5"
+        @test read(file_artifact_path, String) == "custom HDF5-like contents"
+        @test isfile(source_path)
+
+        disposable_path = joinpath(tmp, "disposable.dat")
+        write(disposable_path, "temporary output")
+        renamed_path = add_file_artifact(
+            writer,
+            abspath(disposable_path);
+            name = :simulation_result,
+            delete_source = true,
+        )
+        @test basename(renamed_path) == "20260630_123456_simulation_result.dat"
+        @test read(renamed_path, String) == "temporary output"
+        @test !isfile(disposable_path)
+
+        checksum_a = joinpath(tmp, "checksum_a.bin")
+        checksum_b = joinpath(tmp, "checksum_b.bin")
+        write(checksum_a, UInt8[0x00, 0xff, 0x42])
+        write(checksum_b, UInt8[0x00, 0xff, 0x42])
+        @test LocalDataWriters.files_have_same_checksum(checksum_a, checksum_b)
+        write(checksum_b, UInt8[0x00, 0xff, 0x43])
+        @test !LocalDataWriters.files_have_same_checksum(checksum_a, checksum_b)
+
+        artifact_index = TOML.parsefile(joinpath(writer.data_dir, "artifacts.toml"))
+        @test artifact_index["artifacts"]["custom_output"]["path"] == file_artifact_path
+        @test artifact_index["artifacts"]["simulation_result"]["path"] == renamed_path
+
+        duplicate_path = joinpath(tmp, "duplicate.h5")
+        write(duplicate_path, "first")
+        @test_throws ErrorException add_file_artifact(
+            writer,
+            abspath(duplicate_path);
+            name = "custom_output",
+        )
+        @test isfile(duplicate_path)
+        @test_throws ArgumentError add_file_artifact(writer, "relative.h5")
+        @test_throws ErrorException add_file_artifact(writer, abspath(joinpath(tmp, "missing.h5")))
+
         @test_throws ErrorException add_artifact(writer, "rates", rates)
 
         overwritten_path = add_artifact(writer, "rates", [0.4, 0.5]; overwrite = true)

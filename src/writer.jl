@@ -195,6 +195,71 @@ function add_artifact(
     return path
 end
 
+"""
+    add_file_artifact(writer::LocalDataWriter, file_path;
+                      name = nothing, delete_source = false, overwrite = false)
+
+Copy an existing file into `writer.data_dir` and record its metadata in
+`artifacts.toml`.
+
+The copied file keeps its original extension and receives the usual run
+timestamp prefix. By default, its artifact name is the source filename without
+the extension; pass `name` to choose another name. This provides flexibility
+to save data with a preferred format and style, such as HDF5, before adding the
+result to the run.
+
+`file_path` must be an absolute path to a file. Existing artifact entries or
+target files cause an error unless `overwrite = true`. If
+`delete_source = true`, the source is deleted only after the copied file has
+the same SHA-256 checksum and the artifact index has been updated successfully.
+"""
+function add_file_artifact(
+    writer::LocalDataWriter,
+    file_path::AbstractString;
+    name::Union{Nothing,AbstractString,Symbol} = nothing,
+    delete_source::Bool = false,
+    overwrite::Bool = false,
+)
+    isabspath(file_path) ||
+        throw(ArgumentError("file_path must be an absolute path: $(repr(file_path))"))
+    source_path = normpath(file_path)
+    isfile(source_path) || error("artifact source file does not exist at $(source_path)")
+
+    source_filename = basename(source_path)
+    default_name, extension = splitext(source_filename)
+    artifact_name = artifact_name_string(something(name, default_name))
+    path = file_artifact_path(writer, artifact_name, extension)
+
+    source_path == path && error("artifact source and destination are the same file: $(path)")
+    if isfile(path) && !overwrite
+        error("artifact file already exists at $(path); pass overwrite = true to replace it")
+    end
+
+    index = artifact_index(writer)
+    artifacts = get_artifacts_table!(index)
+    if haskey(artifacts, artifact_name) && !overwrite
+        error("artifact $(artifact_name) already exists; pass overwrite = true to replace it")
+    end
+
+    cp(source_path, path; force = overwrite)
+    if delete_source && !files_have_same_checksum(source_path, path)
+        error(
+            "copied artifact checksum does not match its source; " *
+            "source file was not deleted: $(source_path)",
+        )
+    end
+    artifacts[artifact_name] = artifact_metadata(path)
+    write_toml_file(artifacts_file(writer), index)
+    delete_source && rm(source_path)
+    return path
+end
+
+function files_have_same_checksum(first_path::AbstractString, second_path::AbstractString)
+    return file_checksum(first_path) == file_checksum(second_path)
+end
+
+file_checksum(path::AbstractString) = open(SHA.sha256, path)
+
 function add_artifact(
     writer::LocalDataWriter,
     name::Union{AbstractString,Symbol},
@@ -311,6 +376,15 @@ artifacts_file(run::Union{LocalDataWriter,LocalDataReader}) =
 
 function artifact_file(writer::LocalDataWriter, name::AbstractString)
     filename = "$(timestamp_label(writer.timestamp))_$(artifact_filename(name)).jld2"
+    return joinpath(writer.data_dir, filename)
+end
+
+function file_artifact_path(
+    writer::LocalDataWriter,
+    name::AbstractString,
+    extension::AbstractString,
+)
+    filename = "$(timestamp_label(writer.timestamp))_$(artifact_filename(name))$(extension)"
     return joinpath(writer.data_dir, filename)
 end
 

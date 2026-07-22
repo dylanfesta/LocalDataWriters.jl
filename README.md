@@ -21,7 +21,9 @@ folder where all simulation data will be saved.
 using LocalDataWriters
 # the parent directory for all saves of this script is 
 # "tempdata" in the same directory as the script being run
-my_writer = LocalDataWriter(joinpath(@__DIR__, "tempdata"))
+# it's also convenient to point at the script path
+my_writer = LocalDataWriter(joinpath(@__DIR__, "tempdata"); 
+                            script_path = @__FILE__)
 ```
 
 Second step: define ALL default simulation parameters in
@@ -210,6 +212,35 @@ This writes `YYYYMMDD_HHMMSS_activity.jld2` and
 name, and records both in `artifacts.toml`. With one variable, the macro returns
 one path; with multiple variables, it returns a tuple of paths in the same
 order.
+
+To use your own preferred saving format and style, write the file yourself and
+then add it with `add_file_artifact`. This is useful for formats such as HDF5:
+
+```julia
+hdf5_path = joinpath(@__DIR__, "results.h5")
+# Save results to hdf5_path with your preferred HDF5 library.
+saved_path = add_file_artifact(writer, hdf5_path)
+```
+
+The path must be absolute. The file is copied into `writer.data_dir` with the
+usual timestamp prefix, its extension is preserved, and its metadata is added
+to `artifacts.toml`. The artifact name defaults to the filename without its
+extension, or it can be set explicitly. The source is retained by default; set
+`delete_source = true` to remove it after a successful copy. Before deletion,
+the source and copy are compared using a platform-independent SHA-256 checksum;
+the source is retained if they do not match:
+
+```julia
+add_file_artifact(
+    writer,
+    hdf5_path;
+    name = "final_state",
+    delete_source = true,
+)
+```
+
+As with `add_artifact`, pass `overwrite = true` to replace an existing artifact
+entry and destination file intentionally.
 
 ## Reader
 
