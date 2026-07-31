@@ -295,6 +295,18 @@ end
         @test reader_from_string.data_dir == writer.data_dir
         @test reader_from_int.index == "001"
 
+        @test list_artifacts(reader_from_int) == [
+            "custom_output",
+            "matrix",
+            "rates",
+            "simulation_result",
+            "summary",
+            "weight_matrix",
+        ]
+        @test get_artifact_path(reader_from_int, "rates") == rates_path
+        @test get_artifact_path(reader_from_int, :weight_matrix) == weight_matrix_path
+        @test_throws ErrorException get_artifact_path(reader_from_int, "missing")
+
         parameters = read_parameters(reader_from_int)
         @test parameters["noise"] == 0.1
         @test parameters["neurons"] == 12
@@ -311,7 +323,9 @@ end
 
         LocalDataWriter(parent_dir)
         missing_reader = LocalDataReader(parent_dir, 2)
+        @test isempty(list_artifacts(missing_reader))
         @test_throws ErrorException read_parameters(missing_reader)
+        @test_throws ErrorException get_artifact_path(missing_reader, "rates")
         @test_throws ErrorException read_artifact(missing_reader, "rates")
         @test_throws ErrorException LocalDataReader(parent_dir, 3)
     end

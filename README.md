@@ -254,9 +254,15 @@ such as `01` and `001`, the reader reports an ambiguity instead of choosing one.
 reader = LocalDataReader(joinpath(@__DIR__, "tempdata", "my_simulation"), 1)
 
 parameters = read_parameters(reader)
-rates = read_artifact(reader, "rates")
+artifact_names = list_artifacts(reader)
+rates_path = get_artifact_path(reader, "rates")
+first_artifact = read_artifact(reader, artifact_names[1])
 ```
 
 The reader errors if the requested run directory is missing. `read_parameters`
-errors if `parameters.toml` is absent, and `read_artifact` errors if
-`artifacts.toml`, the named artifact entry, or the JLD2 file is absent.
+errors if `parameters.toml` is absent. `list_artifacts` returns artifact names
+in alphabetical order, or an empty vector if the run has no artifact index.
+`get_artifact_path` returns the indexed path, which is useful for artifacts in
+formats handled by another package. `get_artifact_path` and `read_artifact`
+error if `artifacts.toml`, the named artifact entry, or the artifact file is
+absent.

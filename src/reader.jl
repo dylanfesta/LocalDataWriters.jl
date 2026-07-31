@@ -79,6 +79,54 @@ function read_parameters(reader::LocalDataReader)
 end
 
 """
+    list_artifacts(reader::LocalDataReader)
+
+Return the names of the artifacts listed for this run, sorted alphabetically.
+
+An empty vector is returned when the run has no `artifacts.toml` file.
+"""
+function list_artifacts(reader::LocalDataReader)
+    index_path = artifacts_file(reader)
+    isfile(index_path) || return String[]
+
+    artifacts = get_artifacts_table(TOML.parsefile(index_path))
+    return sort!(String.(collect(keys(artifacts))))
+end
+
+"""
+    get_artifact_path(reader::LocalDataReader, name)
+
+Return the path of the named artifact from `artifacts.toml`.
+
+This method accepts a string or symbol name and errors if `artifacts.toml`, the
+named entry, or the artifact file is absent. Both current metadata-table entries
+and legacy plain-string path entries are supported.
+"""
+function get_artifact_path(
+    reader::LocalDataReader,
+    name::Union{AbstractString,Symbol},
+)
+    artifact_name = artifact_name_string(name)
+    index_path = artifacts_file(reader)
+
+    if !isfile(index_path)
+        error("artifacts.toml does not exist at $(index_path)")
+    end
+
+    artifacts = get_artifacts_table(TOML.parsefile(index_path))
+    if !haskey(artifacts, artifact_name)
+        error("artifact $(artifact_name) is not listed in $(index_path)")
+    end
+
+    path = artifact_path(artifacts[artifact_name], artifact_name, index_path)
+    if !isfile(path)
+        error("artifact file does not exist at $(path)")
+    end
+
+    return path
+end
+
+"""
     read_artifact(reader::LocalDataReader, name)
 
 Read an artifact listed in `artifacts.toml` from its JLD2 file.
@@ -89,23 +137,7 @@ tables with a `path` field; older plain-string path entries are still accepted.
 """
 function read_artifact(reader::LocalDataReader, name::Union{AbstractString,Symbol})
     artifact_name = artifact_name_string(name)
-    index_path = artifacts_file(reader)
-
-    if !isfile(index_path)
-        error("artifacts.toml does not exist at $(index_path)")
-    end
-
-    index = TOML.parsefile(index_path)
-    artifacts = get_artifacts_table(index)
-
-    if !haskey(artifacts, artifact_name)
-        error("artifact $(artifact_name) is not listed in $(index_path)")
-    end
-
-    path = artifact_path(artifacts[artifact_name], artifact_name, index_path)
-    if !isfile(path)
-        error("artifact file does not exist at $(path)")
-    end
+    path = get_artifact_path(reader, artifact_name)
 
     return JLD2.jldopen(path, "r") do file
         if !haskey(file, artifact_name)
