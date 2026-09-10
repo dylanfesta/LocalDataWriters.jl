@@ -87,6 +87,37 @@ end
     end
 end
 
+@testset "Git metadata with substring paths" begin
+    mktempdir() do tmp
+        repository_dir = joinpath(tmp, "repository with spaces")
+        mkpath(repository_dir)
+        run(`git -C $repository_dir init --quiet`)
+        tracked_path = joinpath(repository_dir, "tracked.txt")
+        write(tracked_path, "initial\n")
+        run(`git -C $repository_dir add tracked.txt`)
+        run(`git -C $repository_dir -c user.name=Test -c user.email=test@example.com commit --quiet -m initial`)
+
+        root = strip(repository_dir * "\n")
+        @test root isa SubString{String}
+        commit = strip(read(`git -C $repository_dir rev-parse HEAD`, String))
+        branch = strip(read(`git -C $repository_dir branch --show-current`, String))
+        @test LocalDataWriters.git_read(["rev-parse", "HEAD"], root) == commit
+        @test LocalDataWriters.git_success(["diff", "--quiet"], root)
+
+        metadata = LocalDataWriters.git_metadata(root)
+        @test metadata["root"] == repository_dir
+        @test metadata["commit"] == commit
+        @test metadata["branch"] == branch
+        @test metadata["dirty"] === false
+
+        write(tracked_path, "modified\n")
+        @test !LocalDataWriters.git_success(["diff", "--quiet"], root)
+        @test LocalDataWriters.git_metadata(root)["dirty"] === true
+        run(`git -C $repository_dir add tracked.txt`)
+        @test LocalDataWriters.git_metadata(root)["dirty"] === true
+    end
+end
+
 @testset "reader run directory discovery" begin
     mktempdir() do tmp
         parent_dir = joinpath(tmp, "runs")

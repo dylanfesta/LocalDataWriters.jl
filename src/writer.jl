@@ -489,14 +489,14 @@ end
 
 function git_read(args::Vector{String}, dir::AbstractString)
     try
-        return strip(read(Cmd(["git", "-C", dir, args...]), String))
+        return strip(read(Cmd(String["git", "-C", dir, args...]), String))
     catch
         return nothing
     end
 end
 
 function git_success(args::Vector{String}, dir::AbstractString)
-    cmd = Cmd(["git", "-C", dir, args...])
+    cmd = Cmd(String["git", "-C", dir, args...])
     return success(Cmd(cmd; ignorestatus = true))
 end
 
