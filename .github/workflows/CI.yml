@@ -23,7 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - '1.12'
+          - '1.10.0' # Test the minimum supported Julia version.
+          - '1.13'
           - 'pre'
         os:
           - ubuntu-latest
